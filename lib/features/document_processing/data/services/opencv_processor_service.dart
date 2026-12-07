@@ -196,14 +196,15 @@ cv.Mat _applyRotation(cv.Mat source, int rotationDegrees) {
   };
 }
 
-/// Estima o mapa de iluminacao/sombras em baixa resolucao (max 240px) para capturar
-/// apenas gradientes suaves de iluminacao e ignorar completamente letras e grades de tabelas
-/// (eliminando halos ao redor de textos e linhas).
+/// Estima o mapa de iluminacao/sombras em baixa resolucao (~256px) para capturar
+/// apenas gradientes suaves de iluminacao e ignorar completamente letras, blocos cinzas
+/// e grades de tabelas (eliminando halos ao redor de textos e celulas).
 cv.Mat _removeShadowsFromSingleChannel(cv.Mat singleChannel) {
   cv.Mat? small;
-  cv.Mat? kernel;
+  cv.Mat? closeKernel;
+  cv.Mat? closed;
+  cv.Mat? dilateKernel;
   cv.Mat? dilated;
-  cv.Mat? medianBg;
   cv.Mat? smoothBg;
   cv.Mat? fullBg;
 
@@ -212,9 +213,8 @@ cv.Mat _removeShadowsFromSingleChannel(cv.Mat singleChannel) {
     final origH = singleChannel.rows;
     final maxSide = math.max(origW, origH);
 
-    // 1. Downscale para ~240px: reduz custo computacional e evita que linhas de tabelas
-    // ou fontes grandes contaminem o mapa de iluminacao.
-    const lowResCap = 240.0;
+    // 1. Downscale para ~256px: remove tracos de texto e linhas de tabela do mapa de luz.
+    const lowResCap = 256.0;
     final scale = math.min(1.0, lowResCap / math.max(1, maxSide));
     final smallW = math.max(16, (origW * scale).round());
     final smallH = math.max(16, (origH * scale).round());
@@ -227,26 +227,28 @@ cv.Mat _removeShadowsFromSingleChannel(cv.Mat singleChannel) {
           )
         : singleChannel.clone();
 
-    // 2. Dilatacao + mediana + gaussiana ampla removem tracos escuros deixando so o papel/sombra.
-    kernel = cv.getStructuringElement(cv.MORPH_ELLIPSE, (11, 11));
-    dilated = cv.dilate(small, kernel);
-    medianBg = cv.medianBlur(dilated, 21);
-    smoothBg = cv.gaussianBlur(medianBg, (21, 21), 0);
+    // 2. Fechamento morfologico + dilatacao + Gaussian blur amplo estimam o campo de luz puro.
+    closeKernel = cv.getStructuringElement(cv.MORPH_ELLIPSE, (15, 15));
+    closed = cv.morphologyEx(small, cv.MORPH_CLOSE, closeKernel);
+    dilateKernel = cv.getStructuringElement(cv.MORPH_ELLIPSE, (9, 9));
+    dilated = cv.dilate(closed, dilateKernel);
+    smoothBg = cv.gaussianBlur(dilated, (31, 31), 0);
 
-    // 3. Upscale suave de volta a resolucao original e divisao fotometrica.
+    // 3. Upscale bilinear de volta a resolucao original e divisao fotometrica.
     fullBg = cv.resize(
       smoothBg,
       (origW, origH),
-      interpolation: cv.INTER_CUBIC,
+      interpolation: cv.INTER_LINEAR,
     );
 
     return cv.divide(singleChannel, fullBg, scale: 255.0);
   } finally {
     fullBg?.dispose();
     smoothBg?.dispose();
-    medianBg?.dispose();
     dilated?.dispose();
-    kernel?.dispose();
+    dilateKernel?.dispose();
+    closed?.dispose();
+    closeKernel?.dispose();
     small?.dispose();
   }
 }
@@ -466,14 +468,13 @@ cv.Mat _applyGrayscaleEnhanced(cv.Mat bgr) {
   }
 }
 
-/// Filtro "Melhoramento Pro":
-/// Pipeline adaptativo de alta resolucao sem CLAHE (zero halos em tabelas):
-/// 1) Upscale Lanczos4 controlado se o documento recortado tiver baixa resolucao;
-/// 2) Remocao de sombras em baixa resolucao no canal de luminancia (LAB);
-/// 3) Medicao de nitidez (variancia do Laplaciano) para calibrar a recuperacao;
-/// 4) Filtragem bilateral (remove ruido preservando bordas das letras e linhas);
-/// 5) Unsharp Masking multi-escala (recupera palavras, cabecalhos e letras borradas);
-/// 6) White-point adaptativo (papel branco puro + tinta escura e nitida).
+/// Filtro "Magico Pro" (Pipeline de 3 Camadas sem CLAHE e sem halos de borda):
+/// 1) Camada 0 - Mapa de iluminacao em baixa resolucao (~256px) para remover sombras globais;
+/// 2) Camadas 1 e 2 - Base morfologica (MORPH_CLOSE pequeno): remove letras/linhas mantendo
+///    bordas retas e nitidas nos blocos cinzas/cabecalhos (zero halo interno), empurra papel
+///    para branco puro (255) e aplica shadow lift claro e uniforme nos blocos cinzas;
+/// 3) Camada 3 - Black-Hat fino (base morfologica - L): isola somente caracteres e linhas
+///    (inclusive texto sobre cabecalhos cinzas) com soft-knee para zero ruido no branco.
 cv.Mat _applyProEnhance(
   cv.Mat bgr, {
   required int maxOutputDimension,
@@ -482,19 +483,27 @@ cv.Mat _applyProEnhance(
   cv.Mat? lab;
   cv.VecMat? channels;
   cv.Mat? shadowFreeL;
-  cv.Mat? denoisedL;
-  cv.Mat? deblurredMedium;
-  cv.Mat? deblurredFine;
-  cv.Mat? tonedL;
+  cv.Mat? closeKernel;
+  cv.Mat? morphBase;
+  cv.Mat? strokesRaw;
+  cv.Mat? strokesBoosted;
+  cv.Mat? baseLifted;
+  cv.Mat? composedL;
+  cv.Mat? finalL;
+  cv.Mat? neutralA;
+  cv.Mat? neutralB;
+  cv.Mat? paperMask;
+  cv.Mat? cleanA;
+  cv.Mat? cleanB;
   cv.VecMat? mergedChannels;
   cv.Mat? mergedLab;
 
   try {
-    // 1. Upscale suave via Lanczos4 se a imagem recortada estiver abaixo de 1800px.
+    // 1. Upscale Lanczos4 controlado se a imagem recortada tiver baixa resolucao.
     final maxSide = math.max(bgr.cols, bgr.rows);
     if (maxSide > 0 && maxSide < 1800) {
       final targetCap = math.min(1800, maxOutputDimension);
-      final scale = math.min(1.6, targetCap / maxSide);
+      final scale = math.min(1.5, targetCap / maxSide);
       if (scale > 1.05) {
         final targetW = math.max(1, (bgr.cols * scale).round());
         final targetH = math.max(1, (bgr.rows * scale).round());
@@ -510,71 +519,169 @@ cv.Mat _applyProEnhance(
       working = bgr.clone();
     }
 
-    // 2. Separa luminancia (L) e cromaticidade (A, B) preservando cores de carimbos/assinaturas.
+    // 2. Separa luminancia (L) e cromaticidade (A, B) preservando carimbos/assinaturas.
     lab = cv.cvtColor(working, cv.COLOR_BGR2Lab);
     channels = cv.split(lab);
 
+    // 3. Camada 0: remocao de sombra em baixa resolucao (zero halos em tabelas).
     shadowFreeL = _removeShadowsFromSingleChannel(channels[0]);
 
-    // 3. Analisa nivel de desfoque via variancia do Laplaciano no canal L.
+    // 4. Medicao de nitidez (variancia do Laplaciano) para calibrar ganho dos tracos.
     final sharpnessVariance = _estimateSharpnessVariance(shadowFreeL);
-
-    final double amountMedium;
-    final double amountFine;
+    final double strokeGain;
+    final double sharpenAmount;
     if (sharpnessVariance < 120.0) {
-      // Imagem visivelmente desfocada/borrada: recuperacao mais intensa.
-      amountMedium = 0.50;
-      amountFine = 0.90;
+      strokeGain = 2.45;
+      sharpenAmount = 0.35;
     } else if (sharpnessVariance < 320.0) {
-      // Desfoque leve/moderado: recuperacao equilibrada.
-      amountMedium = 0.34;
-      amountFine = 0.65;
+      strokeGain = 2.15;
+      sharpenAmount = 0.25;
     } else {
-      // Imagem ja relativamente nitida: acabamento fino sem halos.
-      amountMedium = 0.18;
-      amountFine = 0.42;
+      strokeGain = 1.90;
+      sharpenAmount = 0.16;
     }
 
-    // 4. Reducao de ruido preservando as bordas das letras e linhas de tabela.
-    denoisedL = cv.bilateralFilter(shadowFreeL, 5, 30.0, 30.0);
+    // 5. Base morfologica (MORPH_CLOSE fino): preenche letras e linhas da tabela
+    // preservando exatamente as fronteiras retas dos blocos cinzas (elimina halos internos).
+    final minSide = math.min(shadowFreeL.cols, shadowFreeL.rows);
+    final kernelSize = _ensureOdd((minSide * 0.008).round().clamp(9, 15));
+    closeKernel = cv.getStructuringElement(
+      cv.MORPH_ELLIPSE,
+      (kernelSize, kernelSize),
+    );
+    morphBase = cv.morphologyEx(shadowFreeL, cv.MORPH_CLOSE, closeKernel);
 
-    // 5. Recuperacao multi-escala de letras e palavras desfocadas (sem CLAHE).
-    deblurredMedium = _unsharpMask(
-      denoisedL,
-      amount: amountMedium,
-      sigma: 1.8,
-    );
-    deblurredFine = _unsharpMask(
-      deblurredMedium,
-      amount: amountFine,
-      sigma: 0.85,
+    // 6. Camada 3 (Tinta / Linhas): Black-Hat exato (morphBase - shadowFreeL).
+    // Nao gera halo em bordas de blocos cinzas e isola letras fracas sobre fundo cinza.
+    strokesRaw = cv.subtract(morphBase, shadowFreeL);
+    strokesBoosted = _applyStrokeBoostLut(
+      strokesRaw,
+      noiseFloor: 6,
+      gain: strokeGain,
     );
 
-    // 6. White-point adaptativo: papel branco limpo e textos/cabecalhos bem escuros.
-    tonedL = _applyAdaptiveWhitePointLut(
-      deblurredFine,
-      gamma: 1.15,
-      highPercentile: 0.85,
+    // 7. Camadas 1 e 2 (Papel Branco + Shadow Lift limpo nos blocos cinzas/cabecalhos).
+    final bounds = _estimateAdaptiveToneBounds(
+      morphBase,
+      highPercentile: 0.78,
     );
+    baseLifted = _applyThreeLayerBaseLut(
+      morphBase,
+      whitePoint: bounds.whitePoint,
+    );
+
+    // 8. Composicao das 3 camadas: base limpa - tracos nitidos.
+    composedL = cv.subtract(baseLifted, strokesBoosted);
+
+    // 9. Nitidez sutil final nas bordas dos caracteres sem engrossar fontes pequenas.
+    finalL = _unsharpMask(composedL, amount: sharpenAmount, sigma: 0.75);
+
+    // 10. Neutraliza amarelamento residual apenas no papel branco puro (L >= 244),
+    // mantendo cores reais de carimbos, assinaturas e marcacoes coloridas.
+    final (_, mask) = cv.threshold(finalL, 244, 255, cv.THRESH_BINARY);
+    paperMask = mask;
+    neutralA =
+        cv.Mat.zeros(channels[1].rows, channels[1].cols, cv.MatType.CV_8UC1)
+          ..setTo(cv.Scalar.all(128));
+    neutralB =
+        cv.Mat.zeros(channels[2].rows, channels[2].cols, cv.MatType.CV_8UC1)
+          ..setTo(cv.Scalar.all(128));
+
+    cleanA = channels[1].clone();
+    cleanB = channels[2].clone();
+    neutralA.copyTo(cleanA, mask: paperMask);
+    neutralB.copyTo(cleanB, mask: paperMask);
 
     mergedChannels = cv.VecMat.fromList([
-      tonedL,
-      channels[1],
-      channels[2],
+      finalL,
+      cleanA,
+      cleanB,
     ]);
     mergedLab = cv.merge(mergedChannels);
     return cv.cvtColor(mergedLab, cv.COLOR_Lab2BGR);
   } finally {
     mergedLab?.dispose();
     mergedChannels?.dispose();
-    tonedL?.dispose();
-    deblurredFine?.dispose();
-    deblurredMedium?.dispose();
-    denoisedL?.dispose();
+    cleanB?.dispose();
+    cleanA?.dispose();
+    neutralB?.dispose();
+    neutralA?.dispose();
+    paperMask?.dispose();
+    finalL?.dispose();
+    composedL?.dispose();
+    baseLifted?.dispose();
+    strokesBoosted?.dispose();
+    strokesRaw?.dispose();
+    morphBase?.dispose();
+    closeKernel?.dispose();
     shadowFreeL?.dispose();
     channels?.dispose();
     lab?.dispose();
     working?.dispose();
+  }
+}
+
+/// LUT da Camada 1 + Camada 2 (Papel Branco + Shadow Lift em blocos cinzas/cabecalhos):
+/// - Pixels >= whitePoint viram branco puro (255), eliminando textura e verso da folha;
+/// - Blocos cinzas/sombreados recebem shadow lift claro e uniforme para [192..255],
+///   garantindo contraste maximo para letras e numeros pretos sobre cabecalhos cinzas.
+cv.Mat _applyThreeLayerBaseLut(
+  cv.Mat morphBase, {
+  required int whitePoint,
+}) {
+  final wp = whitePoint.clamp(185, 238).toDouble();
+  final table = Uint8List(256);
+
+  for (int i = 0; i < 256; i++) {
+    if (i >= wp) {
+      table[i] = 255;
+    } else if (i <= 20) {
+      table[i] = 192;
+    } else {
+      // Shadow lift claro e uniforme: remapeia [20..wp] -> [192..255].
+      final t = (i - 20.0) / math.max(1.0, wp - 20.0);
+      final lifted = 192.0 + math.pow(t, 0.80).toDouble() * 63.0;
+      table[i] = lifted.round().clamp(192, 255);
+    }
+  }
+
+  cv.Mat? lutMat;
+  try {
+    lutMat = cv.Mat.fromList(1, 256, cv.MatType.CV_8UC1, table);
+    return cv.LUT(morphBase, lutMat);
+  } finally {
+    lutMat?.dispose();
+  }
+}
+
+/// LUT da Camada 3 (Tracos de texto e linhas da tabela):
+/// - Suprime ruido de papel abaixo de [noiseFloor];
+/// - Aplica curva soft-knee suave para preservar a espessura fina das letras e
+///   reforcar numeros/letras fracos sobre cabecalhos cinzas.
+cv.Mat _applyStrokeBoostLut(
+  cv.Mat strokesRaw, {
+  required int noiseFloor,
+  required double gain,
+}) {
+  final table = Uint8List(256);
+  for (int i = 0; i < 256; i++) {
+    if (i <= noiseFloor) {
+      table[i] = 0;
+    } else {
+      final delta = (i - noiseFloor).toDouble();
+      // Transicao suave nos primeiros 12 niveis evita serrilhado nas bordas finas.
+      final ramp = delta < 12.0 ? (delta / 12.0) : 1.0;
+      final effective = delta * (1.0 + (gain - 1.0) * ramp);
+      table[i] = effective.round().clamp(0, 255);
+    }
+  }
+
+  cv.Mat? lutMat;
+  try {
+    lutMat = cv.Mat.fromList(1, 256, cv.MatType.CV_8UC1, table);
+    return cv.LUT(strokesRaw, lutMat);
+  } finally {
+    lutMat?.dispose();
   }
 }
 

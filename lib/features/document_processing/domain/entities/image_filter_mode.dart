@@ -1,9 +1,9 @@
 /// Modos de otimizacao visual aplicados pelo pipeline OpenCV na Etapa 2.
 enum ImageFilterMode {
   proEnhance(
-    label: 'Melhoramento Pro',
+    label: 'Magico Pro',
     description:
-        'Analise adaptativa de nitidez, recuperacao de texto desfocado e alta resolucao.',
+        'Pipeline de 3 camadas: fundo branco puro, shadow lift em cabecalhos cinzas e texto ultra nitido.',
   ),
   sharpDocumentBw(
     label: 'Documento Nitido (P&B)',

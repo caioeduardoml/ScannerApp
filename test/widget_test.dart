@@ -25,7 +25,7 @@ class _MockTempFileManager extends Mock implements TempFileManager {}
 
 void main() {
   testWidgets(
-    'DocumentReviewPage exibe opcoes de Scanner Neural, Camera Manual e Galeria no estado vazio',
+    'DocumentReviewPage exibe apenas o botao principal de escaneamento no estado vazio',
     (tester) async {
       final sessionCubit = SessionCubit(
         exportDocumentUseCase: _MockExportDocumentUseCase(),
@@ -37,8 +37,6 @@ void main() {
       addTearDown(sessionCubit.close);
 
       var neuralTriggered = false;
-      var manualTriggered = false;
-      var importTriggered = false;
 
       await tester.pumpWidget(
         MaterialApp(
@@ -46,8 +44,8 @@ void main() {
             value: sessionCubit,
             child: DocumentReviewPage(
               onNeuralScan: () => neuralTriggered = true,
-              onAddAnotherPage: () => manualTriggered = true,
-              onImportFromGallery: () => importTriggered = true,
+              onAddAnotherPage: () {},
+              onImportFromGallery: () {},
               onEditPageFilter: (_) {},
             ),
           ),
@@ -55,21 +53,14 @@ void main() {
       );
 
       expect(find.text('Nenhuma pagina escaneada ainda.'), findsOneWidget);
-      expect(find.text('Escanear Documento (IA)'), findsOneWidget);
-      expect(find.text('Camera Manual (Bordas)'), findsOneWidget);
-      expect(find.text('Importar da Galeria'), findsOneWidget);
+      expect(find.text('Escanear Documento'), findsOneWidget);
+      expect(find.text('Camera Manual (Bordas)'), findsNothing);
+      expect(find.text('Importar da Galeria'), findsNothing);
+      expect(find.text('Melhoramento Pro'), findsNothing);
 
-      await tester.tap(find.text('Escanear Documento (IA)'));
+      await tester.tap(find.text('Escanear Documento'));
       await tester.pump();
       expect(neuralTriggered, isTrue);
-
-      await tester.tap(find.text('Camera Manual (Bordas)'));
-      await tester.pump();
-      expect(manualTriggered, isTrue);
-
-      await tester.tap(find.text('Importar da Galeria'));
-      await tester.pump();
-      expect(importTriggered, isTrue);
     },
   );
 }

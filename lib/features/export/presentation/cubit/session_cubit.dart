@@ -193,16 +193,105 @@ class SessionCubit extends Cubit<SessionState> {
     confidence: 1.0,
   );
 
+  /// Alterna o filtro Magico Pro na pagina atualmente selecionada.
+  /// Se ja estiver em Magico Pro, restaura a imagem original escaneada.
+  Future<void> toggleMagicProOnSelectedPage() async {
+    final page = state.selectedPage;
+    if (page == null || state.isBusy) return;
+
+    final targetIndex = state.selectedIndex.clamp(0, state.pages.length - 1);
+
+    if (page.filterMode == ImageFilterMode.proEnhance) {
+      final previousProcessed = page.processedImagePath;
+      final restored = page.copyWith(
+        processedImagePath: page.originalImagePath,
+        filterMode: ImageFilterMode.originalCorrected,
+        status: PageProcessingStatus.ready,
+        clearError: true,
+      );
+
+      final updated = List<ScannedPage>.from(state.pages);
+      updated[targetIndex] = restored;
+
+      emit(
+        state.copyWith(
+          pages: updated,
+          clearExportResult: true,
+          statusMessage: 'Magico Pro desativado nesta pagina.',
+          clearError: true,
+        ),
+      );
+
+      if (previousProcessed != null &&
+          previousProcessed != page.originalImagePath) {
+        await _tempFileManager.deleteFileIfExists(previousProcessed);
+      }
+      return;
+    }
+
+    emit(
+      state.copyWith(
+        isImporting: true,
+        importCurrent: 1,
+        importTotal: 1,
+        clearError: true,
+        clearStatus: true,
+      ),
+    );
+
+    try {
+      final previousProcessed = page.processedImagePath;
+      final enhanced = await _processPageUseCase(
+        page: page,
+        filterMode: ImageFilterMode.proEnhance,
+        rotationDegrees: page.rotationDegrees,
+      );
+
+      if (isClosed) return;
+
+      final updated = List<ScannedPage>.from(state.pages);
+      updated[targetIndex] = enhanced;
+
+      emit(
+        state.copyWith(
+          pages: updated,
+          isImporting: false,
+          importCurrent: 0,
+          importTotal: 0,
+          clearExportResult: true,
+          statusMessage: 'Magico Pro aplicado nesta pagina.',
+          clearError: true,
+        ),
+      );
+
+      if (previousProcessed != null &&
+          previousProcessed != page.originalImagePath &&
+          previousProcessed != enhanced.processedImagePath) {
+        await _tempFileManager.deleteFileIfExists(previousProcessed);
+      }
+    } catch (error) {
+      if (isClosed) return;
+      emit(
+        state.copyWith(
+          isImporting: false,
+          importCurrent: 0,
+          importTotal: 0,
+          errorMessage: 'Nao foi possivel aplicar o Magico Pro: $error',
+        ),
+      );
+    }
+  }
+
   /// Importa imagens ja corrigidas pelo Google ML Kit Document Scanner
-  /// (com auto-rotacao, dewarping e limpeza neural). Caso Melhoramento Pro esteja ativo,
-  /// aplica o refinamento de nitidez OpenCV sobre cada pagina.
+  /// sem aplicar o Magico Pro automaticamente ao clicar em Avancar.
+  /// O usuario decide na tela de revisao se deseja aplicar o Magico Pro.
   Future<void> importNeuralScannedImages(
     List<String> sourceImagePaths, {
-    bool? applyProRefinement,
+    bool applyProRefinement = false,
   }) async {
     if (sourceImagePaths.isEmpty || state.isBusy) return;
 
-    final refineWithPro = applyProRefinement ?? state.proEnhanceEnabled;
+    final refineWithPro = applyProRefinement;
     final total = sourceImagePaths.length;
     final importedPages = <ScannedPage>[];
     var failedCount = 0;

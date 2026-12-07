@@ -81,9 +81,9 @@ class DocumentReviewPage extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
             actions: [
-              if (state.hasPages)
+              if (state.pages.length > 1)
                 IconButton(
-                  tooltip: 'Aplicar Melhoramento Pro em todas as paginas',
+                  tooltip: 'Aplicar Magico Pro em todas as paginas',
                   icon: const Icon(
                     Icons.auto_awesome,
                     color: Color(0xFF00E5A0),
@@ -102,14 +102,6 @@ class DocumentReviewPage extends StatelessWidget {
                 ),
               if (activePage != null)
                 IconButton(
-                  tooltip: 'Alterar filtro ou rotacao',
-                  icon: const Icon(Icons.tune),
-                  onPressed: state.isBusy
-                      ? null
-                      : () => onEditPageFilter(activePage),
-                ),
-              if (activePage != null)
-                IconButton(
                   tooltip: 'Remover pagina',
                   icon: const Icon(Icons.delete_outline),
                   onPressed: state.isBusy
@@ -123,10 +115,6 @@ class DocumentReviewPage extends StatelessWidget {
               if (!state.hasPages)
                 _EmptySessionView(
                   onNeuralScan: onNeuralScan,
-                  onManualCameraScan: onAddAnotherPage,
-                  onImportFromGallery: onImportFromGallery,
-                  proEnhanceEnabled: state.proEnhanceEnabled,
-                  onToggleProEnhance: cubit.setProEnhanceEnabled,
                   isBusy: state.isBusy,
                 )
               else
@@ -156,6 +144,73 @@ class DocumentReviewPage extends StatelessWidget {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                            Padding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      onPressed: state.isBusy
+                                          ? null
+                                          : () => onEditPageFilter(activePage),
+                                      icon: const Icon(Icons.tune, size: 18),
+                                      label: const Text('Ajustar'),
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: Colors.white,
+                                        side: const BorderSide(
+                                          color: Colors.white24,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 10,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Builder(
+                                      builder: (_) {
+                                        final isMagicProActive =
+                                            activePage.filterMode ==
+                                                ImageFilterMode.proEnhance;
+                                        return OutlinedButton.icon(
+                                          onPressed: state.isBusy
+                                              ? null
+                                              : cubit
+                                                  .toggleMagicProOnSelectedPage,
+                                          icon: Icon(
+                                            Icons.auto_awesome,
+                                            size: 18,
+                                            color: isMagicProActive
+                                                ? Colors.black
+                                                : const Color(0xFF00E5A0),
+                                          ),
+                                          label: const Text('Magico Pro'),
+                                          style: OutlinedButton.styleFrom(
+                                            backgroundColor: isMagicProActive
+                                                ? const Color(0xFF00E5A0)
+                                                : const Color(0xFF1C1C1E),
+                                            foregroundColor: isMagicProActive
+                                                ? Colors.black
+                                                : Colors.white,
+                                            side: BorderSide(
+                                              color: isMagicProActive
+                                                  ? const Color(0xFF00E5A0)
+                                                  : const Color(0xFF00E5A0)
+                                                      .withValues(alpha: 0.55),
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              vertical: 10,
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                             PageThumbnailStrip(
                               pages: state.pages,
                               selectedIndex: state.selectedIndex,
@@ -250,18 +305,10 @@ class DocumentReviewPage extends StatelessWidget {
 class _EmptySessionView extends StatelessWidget {
   const _EmptySessionView({
     required this.onNeuralScan,
-    required this.onManualCameraScan,
-    required this.onImportFromGallery,
-    required this.proEnhanceEnabled,
-    required this.onToggleProEnhance,
     required this.isBusy,
   });
 
   final VoidCallback onNeuralScan;
-  final VoidCallback onManualCameraScan;
-  final VoidCallback onImportFromGallery;
-  final bool proEnhanceEnabled;
-  final ValueChanged<bool> onToggleProEnhance;
   final bool isBusy;
 
   @override
@@ -288,7 +335,7 @@ class _EmptySessionView extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Use o Scanner Neural (IA) para auto-rotacao, correcao de curvatura e limpeza automatica, ou importe imagens da galeria.',
+              'Escaneie um documento para corrigir a perspectiva, remover sombras e exportar em PDF ou imagem.',
               textAlign: TextAlign.center,
               style: TextStyle(color: Colors.white70, fontSize: 14),
             ),
@@ -298,86 +345,13 @@ class _EmptySessionView extends StatelessWidget {
               child: FilledButton.icon(
                 onPressed: isBusy ? null : onNeuralScan,
                 icon: const Icon(Icons.document_scanner),
-                label: const Text('Escanear Documento (IA)'),
+                label: const Text('Escanear Documento'),
                 style: FilledButton.styleFrom(
                   backgroundColor: const Color(0xFF00C288),
                   foregroundColor: Colors.black,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 20,
                     vertical: 14,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: 268,
-              child: OutlinedButton.icon(
-                onPressed: isBusy ? null : onManualCameraScan,
-                icon: const Icon(Icons.camera_alt_outlined),
-                label: const Text('Camera Manual (Bordas)'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  side: const BorderSide(color: Colors.white38),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 14,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: 268,
-              child: OutlinedButton.icon(
-                onPressed: isBusy ? null : onImportFromGallery,
-                icon: const Icon(Icons.photo_library_outlined),
-                label: const Text('Importar da Galeria'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  side: const BorderSide(color: Colors.white38),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 14,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 20),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 320),
-              child: Material(
-                color: const Color(0xFF18181A),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(
-                    color: proEnhanceEnabled
-                        ? const Color(0xFF00E5A0)
-                        : Colors.white12,
-                  ),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: SwitchListTile(
-                  value: proEnhanceEnabled,
-                  onChanged: isBusy ? null : onToggleProEnhance,
-                  activeThumbColor: const Color(0xFF00E5A0),
-                  secondary: Icon(
-                    Icons.auto_awesome,
-                    color: proEnhanceEnabled
-                        ? const Color(0xFF00E5A0)
-                        : Colors.white60,
-                  ),
-                  title: const Text(
-                    'Melhoramento Pro',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  subtitle: const Text(
-                    'Recupera texto borrado e aumenta a nitidez em alta resolucao.',
-                    style: TextStyle(color: Colors.white60, fontSize: 12),
                   ),
                 ),
               ),

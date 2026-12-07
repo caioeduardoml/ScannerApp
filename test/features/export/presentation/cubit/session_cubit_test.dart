@@ -222,7 +222,7 @@ void main() {
     });
 
     test(
-      'importNeuralScannedImages importa paginas do ML Kit sem reprocessar quando Pro esta desligado',
+      'importNeuralScannedImages nao aplica Magico Pro automaticamente e permite alternar depois',
       () async {
         final tempDir = await Directory.systemTemp.createTemp('mlkit_import_');
         addTearDown(() async {
@@ -241,16 +241,30 @@ void main() {
           ),
         ).thenAnswer((_) async => '${tempDir.path}/copied_mlkit_1.jpg');
 
+        when(
+          () => processPageUseCase(
+            page: any(named: 'page'),
+            filterMode: ImageFilterMode.proEnhance,
+            rotationDegrees: 0,
+          ),
+        ).thenAnswer((invocation) async {
+          final inputPage = invocation.namedArguments[#page] as ScannedPage;
+          return inputPage.copyWith(
+            processedImagePath: '${tempDir.path}/copied_mlkit_1_pro.jpg',
+            filterMode: ImageFilterMode.proEnhance,
+            status: PageProcessingStatus.ready,
+          );
+        });
+
         final cubit = createCubit();
         addTearDown(cubit.close);
 
         await cubit.importNeuralScannedImages([src1.path]);
 
         expect(cubit.state.pages.length, 1);
-        expect(cubit.state.pages.first.status, PageProcessingStatus.ready);
         expect(
-          cubit.state.statusMessage,
-          '1 pagina escaneada com IA Neural.',
+          cubit.state.pages.first.filterMode,
+          ImageFilterMode.originalCorrected,
         );
         verifyNever(
           () => processPageUseCase(
@@ -259,10 +273,32 @@ void main() {
             rotationDegrees: any(named: 'rotationDegrees'),
           ),
         );
+
+        // Usuario escolhe aplicar Magico Pro manualmente ao lado de Ajustar.
+        await cubit.toggleMagicProOnSelectedPage();
+        expect(
+          cubit.state.pages.first.filterMode,
+          ImageFilterMode.proEnhance,
+        );
+        expect(
+          cubit.state.statusMessage,
+          'Magico Pro aplicado nesta pagina.',
+        );
+
+        // Usuario desativa Magico Pro e volta ao original.
+        await cubit.toggleMagicProOnSelectedPage();
+        expect(
+          cubit.state.pages.first.filterMode,
+          ImageFilterMode.originalCorrected,
+        );
+        expect(
+          cubit.state.statusMessage,
+          'Magico Pro desativado nesta pagina.',
+        );
       },
     );
 
-    test('applyFilterToAllPages aplica Melhoramento Pro em todas as paginas',
+    test('applyFilterToAllPages aplica Magico Pro em todas as paginas',
         () async {
       when(
         () => processPageUseCase(
@@ -297,7 +333,7 @@ void main() {
       );
       expect(
         cubit.state.statusMessage,
-        'Melhoramento Pro aplicado em todas as 2 paginas.',
+        'Magico Pro aplicado em todas as 2 paginas.',
       );
       verify(() => tempFileManager.deleteFileIfExists('/tmp/proc_1.jpg'))
           .called(1);
