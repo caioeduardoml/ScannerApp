@@ -1,0 +1,390 @@
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:scanner_app/features/document_processing/domain/entities/image_filter_mode.dart';
+import 'package:scanner_app/features/export/presentation/cubit/session_cubit.dart';
+import 'package:scanner_app/features/export/presentation/cubit/session_state.dart';
+import 'package:scanner_app/features/export/presentation/widgets/export_options_sheet.dart';
+import 'package:scanner_app/features/export/presentation/widgets/page_thumbnail_strip.dart';
+import 'package:scanner_app/features/scanner/domain/entities/scanned_page.dart';
+
+/// Tela da Etapa 3: revisao multipagina, renomeacao, adicao/remocao de paginas,
+/// exportacao para PDF/JPG/PNG e compartilhamento nativo.
+class DocumentReviewPage extends StatelessWidget {
+  const DocumentReviewPage({
+    super.key,
+    required this.onNeuralScan,
+    required this.onAddAnotherPage,
+    required this.onImportFromGallery,
+    required this.onEditPageFilter,
+  });
+
+  final VoidCallback onNeuralScan;
+  final VoidCallback onAddAnotherPage;
+  final VoidCallback onImportFromGallery;
+  final ValueChanged<ScannedPage> onEditPageFilter;
+
+  Future<void> _openExportSheet(
+    BuildContext context,
+    SessionState state,
+  ) async {
+    final submission = await showModalBottomSheet<ExportSheetSubmission>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF18181A),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => ExportOptionsSheet(
+        initialDocumentName: state.documentName,
+        pageCount: state.pages.length,
+      ),
+    );
+
+    if (submission == null || !context.mounted) return;
+
+    await context.read<SessionCubit>().exportDocument(
+          submission.config,
+          shareAfterExport: submission.shareAfterExport,
+        );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocConsumer<SessionCubit, SessionState>(
+      listenWhen: (prev, curr) =>
+          prev.statusMessage != curr.statusMessage ||
+          prev.errorMessage != curr.errorMessage,
+      listener: (context, state) {
+        final message = state.errorMessage ?? state.statusMessage;
+        if (message == null) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(message),
+            backgroundColor: state.errorMessage != null
+                ? Colors.redAccent.shade700
+                : const Color(0xFF009B6D),
+          ),
+        );
+      },
+      builder: (context, state) {
+        final cubit = context.read<SessionCubit>();
+        final activePage = state.selectedPage;
+
+        return Scaffold(
+          backgroundColor: Colors.black,
+          appBar: AppBar(
+            backgroundColor: Colors.black,
+            foregroundColor: Colors.white,
+            title: Text(
+              state.documentName,
+              overflow: TextOverflow.ellipsis,
+            ),
+            actions: [
+              if (state.hasPages)
+                IconButton(
+                  tooltip: 'Aplicar Melhoramento Pro em todas as paginas',
+                  icon: const Icon(
+                    Icons.auto_awesome,
+                    color: Color(0xFF00E5A0),
+                  ),
+                  onPressed: state.isBusy
+                      ? null
+                      : () => cubit.applyFilterToAllPages(
+                            ImageFilterMode.proEnhance,
+                          ),
+                ),
+              if (state.hasPages)
+                IconButton(
+                  tooltip: 'Importar imagens da galeria',
+                  icon: const Icon(Icons.add_photo_alternate_outlined),
+                  onPressed: state.isBusy ? null : onImportFromGallery,
+                ),
+              if (activePage != null)
+                IconButton(
+                  tooltip: 'Alterar filtro ou rotacao',
+                  icon: const Icon(Icons.tune),
+                  onPressed: state.isBusy
+                      ? null
+                      : () => onEditPageFilter(activePage),
+                ),
+              if (activePage != null)
+                IconButton(
+                  tooltip: 'Remover pagina',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: state.isBusy
+                      ? null
+                      : () => cubit.removePage(state.selectedIndex),
+                ),
+            ],
+          ),
+          body: Stack(
+            children: [
+              if (!state.hasPages)
+                _EmptySessionView(
+                  onNeuralScan: onNeuralScan,
+                  onManualCameraScan: onAddAnotherPage,
+                  onImportFromGallery: onImportFromGallery,
+                  proEnhanceEnabled: state.proEnhanceEnabled,
+                  onToggleProEnhance: cubit.setProEnhanceEnabled,
+                  isBusy: state.isBusy,
+                )
+              else
+                Column(
+                  children: [
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: InteractiveViewer(
+                          minScale: 1.0,
+                          maxScale: 4.0,
+                          child: Center(
+                            child: Image.file(
+                              File(activePage!.displayImagePath),
+                              key: ValueKey(activePage.displayImagePath),
+                              fit: BoxFit.contain,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Container(
+                      color: const Color(0xFF121212),
+                      padding: const EdgeInsets.only(top: 12),
+                      child: SafeArea(
+                        top: false,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            PageThumbnailStrip(
+                              pages: state.pages,
+                              selectedIndex: state.selectedIndex,
+                              onSelectPage: cubit.selectPage,
+                              onAddPage: onNeuralScan,
+                            ),
+                            const SizedBox(height: 12),
+                            Padding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      onPressed: state.isBusy
+                                          ? null
+                                          : () => _openExportSheet(
+                                                context,
+                                                state,
+                                              ),
+                                      icon: const Icon(Icons.save_alt),
+                                      label: const Text('Exportar'),
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: Colors.white,
+                                        side: const BorderSide(
+                                          color: Colors.white38,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 14,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: FilledButton.icon(
+                                      onPressed: state.isBusy
+                                          ? null
+                                          : cubit.shareQuickPdf,
+                                      icon: const Icon(Icons.share),
+                                      label: const Text('Compartilhar PDF'),
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor:
+                                            const Color(0xFF00C288),
+                                        foregroundColor: Colors.black,
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 14,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              if (state.isBusy)
+                Container(
+                  color: Colors.black54,
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const CircularProgressIndicator(
+                          color: Color(0xFF00E5A0),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          state.isImporting
+                              ? (state.importTotal > 0
+                                  ? 'Otimizando imagem ${state.importCurrent} de ${state.importTotal}...'
+                                  : 'Importando imagens...')
+                              : 'Gerando arquivo...',
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _EmptySessionView extends StatelessWidget {
+  const _EmptySessionView({
+    required this.onNeuralScan,
+    required this.onManualCameraScan,
+    required this.onImportFromGallery,
+    required this.proEnhanceEnabled,
+    required this.onToggleProEnhance,
+    required this.isBusy,
+  });
+
+  final VoidCallback onNeuralScan;
+  final VoidCallback onManualCameraScan;
+  final VoidCallback onImportFromGallery;
+  final bool proEnhanceEnabled;
+  final ValueChanged<bool> onToggleProEnhance;
+  final bool isBusy;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.document_scanner_outlined,
+              color: Color(0xFF00E5A0),
+              size: 64,
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'Nenhuma pagina escaneada ainda.',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 17,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Use o Scanner Neural (IA) para auto-rotacao, correcao de curvatura e limpeza automatica, ou importe imagens da galeria.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white70, fontSize: 14),
+            ),
+            const SizedBox(height: 24),
+            SizedBox(
+              width: 268,
+              child: FilledButton.icon(
+                onPressed: isBusy ? null : onNeuralScan,
+                icon: const Icon(Icons.document_scanner),
+                label: const Text('Escanear Documento (IA)'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF00C288),
+                  foregroundColor: Colors.black,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 14,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: 268,
+              child: OutlinedButton.icon(
+                onPressed: isBusy ? null : onManualCameraScan,
+                icon: const Icon(Icons.camera_alt_outlined),
+                label: const Text('Camera Manual (Bordas)'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: Colors.white38),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 14,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: 268,
+              child: OutlinedButton.icon(
+                onPressed: isBusy ? null : onImportFromGallery,
+                icon: const Icon(Icons.photo_library_outlined),
+                label: const Text('Importar da Galeria'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: Colors.white38),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 14,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 320),
+              child: Material(
+                color: const Color(0xFF18181A),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(
+                    color: proEnhanceEnabled
+                        ? const Color(0xFF00E5A0)
+                        : Colors.white12,
+                  ),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: SwitchListTile(
+                  value: proEnhanceEnabled,
+                  onChanged: isBusy ? null : onToggleProEnhance,
+                  activeThumbColor: const Color(0xFF00E5A0),
+                  secondary: Icon(
+                    Icons.auto_awesome,
+                    color: proEnhanceEnabled
+                        ? const Color(0xFF00E5A0)
+                        : Colors.white60,
+                  ),
+                  title: const Text(
+                    'Melhoramento Pro',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    'Recupera texto borrado e aumenta a nitidez em alta resolucao.',
+                    style: TextStyle(color: Colors.white60, fontSize: 12),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,44 @@
+name: scanner_app
+description: Aplicativo Flutter Android para escaneamento e otimizacao de documentos com ML Kit e OpenCV.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # Arquitetura, Estado e DI
+  flutter_bloc: ^8.1.6
+  equatable: ^2.0.5
+  get_it: ^8.0.2
+  uuid: ^4.5.1
+
+  # Camera e Permissoes
+  camera: ^0.11.0+2
+  image_picker: ^1.1.2
+  permission_handler: ^11.3.1
+
+  # Visao Computacional (ML Kit + OpenCV FFI)
+  google_mlkit_document_scanner: ^0.4.0
+  google_mlkit_object_detection: ^0.13.0
+  opencv_dart: ^1.2.3
+
+  # Exportacao, Armazenamento e Compartilhamento
+  pdf: ^3.11.1
+  path_provider: ^2.1.4
+  path: ^1.9.0
+  share_plus: ^10.1.2
+  gal: ^2.3.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+  mocktail: ^1.0.4
+  bloc_test: ^9.1.7
+
+flutter:
+  uses-material-design: true
