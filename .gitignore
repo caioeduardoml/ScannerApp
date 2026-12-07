@@ -1,48 +1,66 @@
-# Miscellaneous
-*.class
-*.log
-*.pyc
-*.swp
+# Sistema operacional e arquivos temporarios
 .DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*.tmp
+*.bak
+*~
+*.log
+*.class
+*.pyc
+hs_err_pid*
+replay_pid*
+.history/
 .atom/
 .build/
 .buildlog/
-.history
 .svn/
 .swiftpm/
 migrate_working_dir/
 
-# IntelliJ related
+# IDEs e editores
 *.iml
 *.ipr
 *.iws
 .idea/
+.vscode/
 
-# The .vscode folder contains launch configuration and tasks you configure in
-# VS Code which you may wish to be included in version control, so this line
-# is commented out by default.
-#.vscode/
+# Variaveis de ambiente e credenciais
+.env
+.env.*
+*.jks
+*.keystore
+*.p12
+android/key.properties
+android/local.properties
 
-# Flutter/Dart/Pub related
+# Flutter / Dart / Pub
 **/doc/api/
 **/ios/Flutter/.last_build_id
 .dart_tool/
+.flutter-plugins
 .flutter-plugins-dependencies
 .pub-cache/
 .pub/
+.widget_preview/
 /build/
 /coverage/
 
-# Symbolication related
+# Simbolos e ofuscacao
 app.*.symbols
-
-# Obfuscation related
 app.*.map.json
 
-# Android Studio will place build artifacts here
-/android/app/debug
-/android/app/profile
-/android/app/release
-
-# Widget Preview related
-.widget_preview/
+# Android / Gradle / NDK / Artefatos compilados
+.gradle/
+android/.gradle/
+android/captures/
+android/.cxx/
+android/app/.cxx/
+android/app/debug/
+android/app/profile/
+android/app/release/
+*.apk
+*.aab
+*.ap_
