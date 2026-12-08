@@ -111,6 +111,29 @@ final class DocumentQuad extends Equatable {
     );
   }
 
+  /// Expande levemente os 4 vertices a partir do centro para criar uma margem
+  /// de seguranca e evitar cortar textos ou linhas proximas as bordas da folha.
+  DocumentQuad expandByMargin(double ratio) {
+    if (ratio <= 0) return this;
+    final cx = (topLeft.x + topRight.x + bottomRight.x + bottomLeft.x) / 4.0;
+    final cy = (topLeft.y + topRight.y + bottomRight.y + bottomLeft.y) / 4.0;
+
+    DocumentPoint expand(DocumentPoint pt) {
+      return DocumentPoint(
+        x: cx + (pt.x - cx) * (1.0 + ratio),
+        y: cy + (pt.y - cy) * (1.0 + ratio),
+      ).clamp();
+    }
+
+    return DocumentQuad(
+      topLeft: expand(topLeft),
+      topRight: expand(topRight),
+      bottomRight: expand(bottomRight),
+      bottomLeft: expand(bottomLeft),
+      confidence: confidence,
+    );
+  }
+
   /// Atualiza um vertice especifico pelo indice [0..3].
   DocumentQuad updateCorner(int index, DocumentPoint newPoint) {
     final clamped = newPoint.clamp();

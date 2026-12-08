@@ -48,10 +48,10 @@ class CornerAdjustmentCubit extends Cubit<CornerAdjustmentState> {
   /// Expande o recorte para toda a foto (util quando o documento ocupa o frame inteiro).
   void selectFullFrame() {
     const fullQuad = DocumentQuad(
-      topLeft: DocumentPoint(x: 0.02, y: 0.02),
-      topRight: DocumentPoint(x: 0.98, y: 0.02),
-      bottomRight: DocumentPoint(x: 0.98, y: 0.98),
-      bottomLeft: DocumentPoint(x: 0.02, y: 0.98),
+      topLeft: DocumentPoint(x: 0.0, y: 0.0),
+      topRight: DocumentPoint(x: 1.0, y: 0.0),
+      bottomRight: DocumentPoint(x: 1.0, y: 1.0),
+      bottomLeft: DocumentPoint(x: 0.0, y: 1.0),
       confidence: 1.0,
     );
     emit(

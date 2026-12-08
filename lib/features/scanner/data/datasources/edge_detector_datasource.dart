@@ -158,7 +158,8 @@ DocumentQuad _detectQuadFromFileIsolate({
       roiHint: roiHint,
     );
     if (colorDetected != null && colorDetected.isValidForCrop) {
-      return colorDetected;
+      // Margem de seguranca de 1.5% evita cortar linhas ou rodapes proximos a borda da folha.
+      return colorDetected.expandByMargin(0.015);
     }
 
     // 2. Fallback via Canny em escala de cinza (util quando fundo e folha tem mesma cor).
@@ -166,7 +167,7 @@ DocumentQuad _detectQuadFromFileIsolate({
 
     final detected = _extractBestQuadFromGray(gray, roiHint: roiHint);
     if (detected != null && detected.isValidForCrop) {
-      return detected;
+      return detected.expandByMargin(0.015);
     }
 
     // Fallback inteligente: usa a bounding box do ML Kit se ela tiver area razoavel.

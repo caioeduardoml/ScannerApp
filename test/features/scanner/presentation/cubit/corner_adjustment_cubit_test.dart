@@ -66,12 +66,12 @@ void main() {
             .having(
               (s) => s.currentQuad.topLeft,
               'topLeft',
-              const DocumentPoint(x: 0.02, y: 0.02),
+              const DocumentPoint(x: 0.0, y: 0.0),
             )
             .having(
               (s) => s.currentQuad.bottomRight,
               'bottomRight',
-              const DocumentPoint(x: 0.98, y: 0.98),
+              const DocumentPoint(x: 1.0, y: 1.0),
             )
             .having((s) => s.canConfirm, 'canConfirm', isTrue),
       ],
